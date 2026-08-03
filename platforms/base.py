@@ -23,19 +23,21 @@ class JobPosting:
 class ProposalResult:
     job_id: str
     proposal_id: Optional[str] = None
-    status: str = "submitted"
+    status: str = "draft"
     platform_fee_pct: float = 0.0
     estimated_ai_cost_usd: float = 0.0
     message: str = ""
     meta: Dict[str, Any] = field(default_factory=dict)
+    external_action_required: bool = True
+    external_action_performed: bool = False
 
 
 class PlatformClient(ABC):
-    """Lightweight integration stub for a freelance platform.
+    """Local-only platform adapter.
 
     Subclasses must implement platform-specific fetch/job handling,
-    but all interactions are local unless explicitly configured to
-    enable network usage elsewhere.
+    All interactions are local and produce drafts. No adapter submits a
+    proposal, charges an account, or contacts an external platform.
     """
 
     platform_name: str = "base"
@@ -57,7 +59,7 @@ class PlatformClient(ABC):
         bid_amount_usd: Optional[float] = None,
         billing_account: Optional[str] = None,
     ) -> ProposalResult:
-        """Record a proposal submission locally and return the result stub."""
+        """Create a local draft; external submission is never implicit."""
 
     def get_job_status(self, job_id: str) -> Dict[str, Any]:
         """Return any locally stored status for a job. Defaults to unknown."""

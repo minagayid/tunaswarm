@@ -114,30 +114,37 @@ def run_lead_finder(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Di
 
 
 def run_profile_optimizer(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
+    from config.runtime import RuntimeConfig
     from lib.hf_llm import HFClient
 
     leads = ctx.get("leads", {}).get("leads", []) if isinstance(ctx.get("leads"), dict) else []
 
     proposals: list = []
+    local_client = RuntimeConfig.from_env().local_llm
     client = None
     model_used = "stub"
     text = ""
     usd = 0.0
-    try:
-        client = HFClient()
-    except Exception:
-        client = None
+    if not local_client.available:
+        try:
+            client = HFClient()
+        except Exception:
+            client = None
 
-    if client is not None:
+    if local_client.available or client is not None:
         for lead in leads[:3]:
             prompt = (
                 "You are a freelance proposal writer.\n"
                 f"Lead: {lead['title']} on {lead['platform']} (budget ${lead['budget_usd']}).\n"
                 "Write a short, professional proposal."
             )
-            model_used = client.model
             try:
-                text = client.generate(prompt, max_new_tokens=180, temperature=0.7)
+                if local_client.available:
+                    model_used = local_client.model
+                    text = local_client.complete(prompt, system="Write a concise, truthful freelance proposal draft.")
+                else:
+                    model_used = client.model
+                    text = client.generate(prompt, max_new_tokens=180, temperature=0.7)
                 usd = _estimate_cost(model_used, prompt, text)
             except Exception:
                 text = f"Proposal for {lead['title']}"
@@ -179,19 +186,22 @@ def run_profile_optimizer(ctx: AgentContext, run_id: str, tracker: TokenTracker)
 
 
 def run_project_manager(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
+    from config.runtime import RuntimeConfig
     from lib.hf_llm import HFClient
 
     proposals = ctx.get("proposals", {}).get("proposals", []) if isinstance(ctx.get("proposals"), dict) else []
 
     milestones: list = []
+    local_client = RuntimeConfig.from_env().local_llm
     client = None
     model_used = "stub"
     text = ""
     usd = 0.0
-    try:
-        client = HFClient()
-    except Exception:
-        client = None
+    if not local_client.available:
+        try:
+            client = HFClient()
+        except Exception:
+            client = None
 
     for i, p in enumerate(proposals[:2] or [{"lead_id": "demo-1", "platform": "upwork"}], start=1):
         prompt = (
@@ -199,10 +209,14 @@ def run_project_manager(ctx: AgentContext, run_id: str, tracker: TokenTracker) -
             f"Project: {p.get('platform', 'unknown')} - {p.get('lead_id', 'demo')}."
         )
         tasks = ["plan", "implement", "review"]
-        if client is not None:
+        if local_client.available or client is not None:
             try:
-                text = client.generate(prompt, max_new_tokens=220, temperature=0.5)
-                model_used = client.model
+                if local_client.available:
+                    model_used = local_client.model
+                    text = local_client.complete(prompt, system="Return three concise project milestones.")
+                else:
+                    text = client.generate(prompt, max_new_tokens=220, temperature=0.5)
+                    model_used = client.model
                 tasks = [line.strip("- ") for line in text.splitlines() if line.strip()][:3]
                 if len(tasks) < 3:
                     tasks = ["plan", "implement", "review"]
@@ -244,8 +258,9 @@ def run_code_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dic
             {
                 "milestone": ms["milestone"],
                 "files": [f"src/m{ms['milestone']}/main.py", f"tests/test_m{ms['milestone']}.py"],
-                "tests_passing": True,
-                "lint_ok": True,
+                "tests_passing": False,
+                "lint_ok": False,
+                "verification_status": "not_run",
             }
         )
 
@@ -261,7 +276,7 @@ def run_code_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dic
             model="stub",
         )
     )
-    return {"deliverables": deliverables, "ready_for_qa": True}
+    return {"deliverables": deliverables, "ready_for_qa": False, "requires_local_build": True}
 
 
 def run_qa_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
@@ -300,7 +315,8 @@ def run_billing_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> 
                     "invoice_id": f"inv-{run_id}-{i}",
                     "milestone": d["milestone"],
                     "amount_usd": 400.0 * d["milestone"],
-                    "status": "generated",
+                    "status": "draft",
+                    "external_action_required": True,
                 }
             )
 
@@ -327,8 +343,9 @@ def run_collector_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -
         payments.append(
             {
                 "invoice_id": inv["invoice_id"],
-                "status": "paid",
-                "paid_at": datetime.now(timezone.utc).isoformat(),
+                "status": "unverified",
+                "paid_at": None,
+                "external_confirmation_required": True,
             }
         )
 
@@ -344,13 +361,15 @@ def run_collector_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -
             model="stub",
         )
     )
-    return {"payments": payments, "cashflow_recorded": True}
+    return {"payments": payments, "cashflow_recorded": False, "requires_external_confirmation": True}
 
 
 def run_economics_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
     total_cost = tracker.total_cost(run_id=run_id)
     invoices = ctx.get("invoices", {}).get("invoices", []) or []
-    revenue = sum(inv.get("amount_usd", 0) for inv in invoices)
+    payments = ctx.get("payments", {}).get("payments", []) or []
+    verified_invoice_ids = {p.get("invoice_id") for p in payments if p.get("status") in {"paid", "settled"}}
+    revenue = sum(inv.get("amount_usd", 0) for inv in invoices if inv.get("invoice_id") in verified_invoice_ids)
     net = round(revenue - total_cost, 2)
     margin = round(net / revenue, 2) if revenue else 0.0
 
@@ -366,22 +385,31 @@ def run_economics_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -
             model="stub",
         )
     )
-    return {"revenue_usd": revenue, "ai_cost_usd": round(total_cost, 4), "net_profit_usd": net, "margin_pct": margin}
+    return {
+        "revenue_usd": revenue,
+        "ai_cost_usd": round(total_cost, 4),
+        "net_profit_usd": net,
+        "margin_pct": margin,
+        "revenue_status": "verified" if verified_invoice_ids else "unverified",
+    }
 
 
 def run_allocator_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
+    from allocation.profit_allocator import AllocationRules
+    from config.runtime import RuntimeConfig
+
     econ = ctx.get("economics", {}) or {}
     net = econ.get("net_profit_usd", 0.0)
 
-    rules_path = Path(__file__).resolve().parents[1] / "data" / "allocation_rules.json"
+    rules_path = RuntimeConfig.from_env().data_dir / "allocation_rules.json"
     try:
-        rules = json.loads(rules_path.read_text()) if rules_path.exists() else {}
+        rules = AllocationRules.from_dict(json.loads(rules_path.read_text(encoding="utf-8"))) if rules_path.exists() else AllocationRules()
     except Exception:
-        rules = {}
+        rules = AllocationRules()
 
-    owner = round(net * rules.get("owner_payout_pct", 0.60), 2)
-    reinvest = round(net * rules.get("ai_reinvestment_pct", 0.25), 2)
-    reserve = round(net * rules.get("emergency_reserve_pct", 0.15), 2)
+    owner = round(net * rules.owner_payout_pct, 2)
+    reinvest = round(net * rules.ai_reinvestment_pct, 2)
+    reserve = round(net * rules.emergency_reserve_pct, 2)
 
     tracker.record_usage(
         TokenUsage(
@@ -400,7 +428,7 @@ def run_allocator_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -
         "owner_payout_usd": owner,
         "ai_reinvestment_usd": reinvest,
         "emergency_reserve_usd": reserve,
-        "rules_used": rules,
+        "rules_used": rules.to_dict(),
     }
 
 
@@ -555,8 +583,8 @@ def run_general_counsel_agent(ctx: AgentContext, run_id: str, tracker: TokenTrac
     _record_general_counsel_usage(run_id, tracker, prompt=2000, completion=4000, usd=0.17)
     return {
         "contract_reviews": {"pending_review": 3, "high_risk": 1},
-        "compliance_report": {"frameworks": ["SOC2", "GDPR"], "status": "compliant"},
-        "risk_flag": False,
+        "compliance_report": {"frameworks": ["SOC2", "GDPR"], "status": "not_assessed"},
+        "risk_flag": True,
     }
 
 
@@ -582,10 +610,10 @@ def run_software_engineer_agent(ctx: AgentContext, run_id: str, tracker: TokenTr
     files = ["src/main.py", "src/models.py", "tests/test_main.py", "README.md"]
     _record_software_engineer_usage(run_id, tracker, prompt=4800, completion=5200, usd=0.28)
     return {
-        "deployed_app_url": {"url": "https://staging.example.com", "status": "deployed"},
+        "deployment": {"status": "not_deployed", "reason": "deployment is outside this local workflow"},
         "source_files": files[: deliverable_count * 2],
         "deliverable_count": deliverable_count,
-        "ready_for_qa": True,
+        "ready_for_qa": False,
     }
 
 
@@ -609,10 +637,10 @@ def _record_scraping_usage(run_id: str, tracker: TokenTracker, prompt: int, comp
 
 
 def run_scraping_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
-    """Scrape X/Twitter and Reddit for real-world problems and pain points."""
-    # In a real implementation this would call external APIs (Twitter API v2,
-    # PRAW/Reddit API, or a Brave/Google search).  Here we produce a
-    # deterministic sample output so the workflow can still run end-to-end.
+    """Produce fixture problem signals that require external evidence."""
+    # External social-platform access is intentionally outside the local
+    # runtime. These deterministic fixtures exercise downstream schemas while
+    # remaining explicit about their unverified status.
     sample_problems = [
         {"source": "reddit", "subreddit": "r/programming", "title": "CI/CD pipelines are too complex for small teams", "upvotes": 342, "category": "devops"},
         {"source": "reddit", "subreddit": "r/saas", "title": "Customer onboarding emails go to spam too often", "upvotes": 218, "category": "email"},
@@ -621,7 +649,12 @@ def run_scraping_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) ->
         {"source": "x", "query": "#indiehacker", "title": "Analytics dashboards cost more than the product itself", "upvotes": 97, "category": "analytics"},
     ]
     validated = [
-        {**p, "validated": True, "confidence": round(p["upvotes"] / 500, 2)}
+        {
+            **p,
+            "validated": False,
+            "confidence": round(p["upvotes"] / 500, 2),
+            "validation_status": "requires_external_evidence",
+        }
         for p in sample_problems
         if p["upvotes"] > 100
     ]
@@ -632,17 +665,18 @@ def run_scraping_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) ->
         "validated_problems": validated,
         "trending_topics": ["devops", "email-deliverability", "payments", "frontend", "analytics"],
         "signal_count": len(sample_problems),
-        "validated_count": len(validated),
+        "validated_count": 0,
     }
 
 
 def run_senior_engineer_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
-    """Build a production-ready website/webapp solving the top validated problem."""
+    """Draft a local architecture for a problem with verified evidence."""
     problems = ctx.get("scraping", {}).get("validated_problems", []) if isinstance(ctx.get("scraping"), dict) else []
-    top = max(problems, key=lambda p: p.get("confidence", 0)) if problems else {}
+    verified_problems = [p for p in problems if p.get("validated") is True]
+    top = max(verified_problems, key=lambda p: p.get("confidence", 0)) if verified_problems else {}
 
-    # In the real version this would scaffold code into a project dir,
-    # write a Dockerfile + CI config, and deploy.  Output is architectural.
+    # The local runner only produces an architecture proposal. It does not
+    # scaffold, deploy, or claim that a problem has been externally validated.
     architecture = {
         "problem": top.get("title", "General SaaS productivity tool"),
         "stack": {
@@ -671,7 +705,7 @@ def run_senior_engineer_agent(ctx: AgentContext, run_id: str, tracker: TokenTrac
         )
     )
     return {
-        "deployed_app_url": {"url": "https://demo.example.com", "status": "staged"},
+        "deployment": {"status": "not_deployed", "reason": "deployment is outside this local workflow"},
         "architecture_docs": architecture,
         "source_files": [
             "app/main.py",
@@ -690,16 +724,11 @@ def run_senior_engineer_agent(ctx: AgentContext, run_id: str, tracker: TokenTrac
 def run_cybersecurity_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
     """White-hat security audit of the built application."""
     app = ctx.get("senior-engineer", {}) or {}
-    url = (app.get("deployed_app_url") or {}).get("url", "https://demo.example.com")
+    target = app.get("deployment", {}).get("status", "local_artifact")
 
     findings = [
-        {"severity": "high", "check": "SQL Injection", "status": "pass", "detail": "ORM in use, no raw SQL in routes"},
-        {"severity": "high", "check": "XSS", "status": "pass", "detail": "React auto-escapes, CSP header set"},
-        {"severity": "high", "check": "Authentication Bypass", "status": "pass", "detail": "OAuth2 + RBAC enforced"},
-        {"severity": "medium", "check": "CORS", "status": "warn", "detail": "Allowlist currently open; tighten before prod"},
-        {"severity": "medium", "check": "Rate Limiting", "status": "pass", "detail": "SlowAPI middleware active"},
-        {"severity": "low", "check": "Security Headers", "status": "pass", "detail": "Helmet-style headers configured"},
-        {"severity": "low", "check": "Dependency CVEs", "status": "warn", "detail": "2 moderate CVEs in transitive deps; patch pending"},
+        {"severity": "info", "check": "External deployment", "status": "not_run", "detail": "No external target was contacted."},
+        {"severity": "info", "check": "Source audit", "status": "not_run", "detail": "Run local verification against the generated artifact before delivery."},
     ]
 
     patches = [
@@ -720,15 +749,15 @@ def run_cybersecurity_agent(ctx: AgentContext, run_id: str, tracker: TokenTracke
         )
     )
     return {
-        "target_url": url,
-        "vulnerability_report": {"findings": findings, "summary": {"pass": 5, "warn": 2, "fail": 0}},
+        "target": target,
+        "vulnerability_report": {"findings": findings, "summary": {"not_run": len(findings)}},
         "remediation_patches": patches,
-        "compliance_summary": {"soc2_ready": True, "pci_dss_scope": "in-scope for payments module"},
+        "compliance_summary": {"status": "not_assessed", "requires_human_review": True},
     }
 
 
 def run_crypto_stock_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
-    """Analyze crypto/stock markets, execute buy/sell orders, and track PnL."""
+    """Produce paper-market signals without executing or placing orders."""
     # In production this would integrate with exchange APIs (Binance, Coinbase, Alpaca, etc.)
     # For the sandbox, we simulate realistic portfolio data and trade decisions.
     
@@ -743,7 +772,7 @@ def run_crypto_stock_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker
         {"symbol": "SOL-USD", "price": 156.80, "rsi": 62.1, "signal": "sell", "confidence": 0.79, "target_sell": 165.0, "stop_loss": 138.0},
     ]
     
-    trades_executed = []
+    trade_intents = []
     for opp in market_opportunities:
         if opp["signal"] in ("buy", "sell"):
             trade = {
@@ -755,17 +784,18 @@ def run_crypto_stock_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker
                 "target_sell": opp["target_sell"],
                 "stop_loss": opp["stop_loss"],
                 "timestamp": datetime.now(timezone.utc).isoformat(),
-                "status": "executed",
+                "status": "paper_intent",
+                "external_action": "not_performed",
             }
-            trades_executed.append(trade)
+            trade_intents.append(trade)
     
     # Portfolio summary
     portfolio_value = sum(o["price"] for o in market_opportunities)
     portfolio_report = {
         "total_value_usd": round(portfolio_value, 2),
-        "trades_today": len(trades_executed),
+        "trades_today": 0,
         "holdings": [o["symbol"] for o in market_opportunities],
-        "unrealized_pnl_usd": round((72000 - 67234.50) + (3800 - 3456.20), 2),
+        "unrealized_pnl_usd": 0.0,
         "cash_reserve_usd": 2500.00,
     }
     
@@ -783,20 +813,22 @@ def run_crypto_stock_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker
     )
     
     return {
-        "trade_executions": trades_executed,
+        "trade_executions": trade_intents,
         "portfolio_report": portfolio_report,
         "pnl_summary": portfolio_report,
-        "trade_count": len(trades_executed),
-        "risk_adjusted_return": 0.127,
+        "trade_count": 0,
+        "risk_adjusted_return": None,
+        "mode": "paper",
+        "requires_confirmation": True,
     }
 
 
 def run_domain_flip_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker) -> Dict[str, Any]:
-    """Search, analyze, and flip domains for profit."""
+    """Analyze fixture domains and produce candidates for human review."""
     # In production this would integrate with WHOIS APIs, domain auction sites,
     # and marketplace APIs (Sedo, Afternic, GoDaddy, Namecheap).
     
-    # Simulated domain opportunities
+    # Fixture opportunities; no registrar or marketplace is contacted.
     domains_discovered = [
         {"domain": "aisaaspro.com", "registrar": "GoDaddy", "asking_price": 12.99, "est_value": 4500, "da": 28, "backlinks": 340, "strategy": "buy_now"},
         {"domain": "cryptoflips.io", "registrar": "Namecheap", "asking_price": 8.88, "est_value": 3200, "da": 15, "backlinks": 120, "strategy": "buy_now"},
@@ -810,28 +842,15 @@ def run_domain_flip_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker)
     total_invested = 0.0
     total_est_value = 0.0
     
-    for dom in domains_discovered:
-        if dom["strategy"] == "buy_now":
-            purchased.append({
-                "domain": dom["domain"],
-                "purchase_price": dom["asking_price"],
-                "est_value": dom["est_value"],
-                "roi_pct": round((dom["est_value"] - dom["asking_price"]) / dom["asking_price"] * 100, 2),
-                "purchased_at": datetime.now(timezone.utc).isoformat(),
-                "status": "owned",
-            })
-            total_invested += dom["asking_price"]
-            total_est_value += dom["est_value"]
-    
-    # Simulated listings on marketplaces
-    for p in purchased:
-        listed.append({
-            "domain": p["domain"],
-            "listing_price": round(p["est_value"] * 0.7, 2),
-            "marketplace": "Sedo",
-            "status": "active",
-            "listed_at": datetime.now(timezone.utc).isoformat(),
-        })
+    candidates = [
+        {
+            **dom,
+            "estimated_roi_pct": round((dom["est_value"] - dom["asking_price"]) / dom["asking_price"] * 100, 2),
+            "status": "candidate",
+            "external_action": "not_performed",
+        }
+        for dom in domains_discovered
+    ]
     
     tracker.record_usage(
         TokenUsage(
@@ -849,13 +868,16 @@ def run_domain_flip_agent(ctx: AgentContext, run_id: str, tracker: TokenTracker)
     return {
         "purchased_domains": purchased,
         "listed_domains": listed,
+        "candidates": candidates,
+        "requires_confirmation": True,
         "flip_profit_report": {
             "total_invested_usd": round(total_invested, 2),
             "total_est_value_usd": round(total_est_value, 2),
             "projected_profit_usd": round(total_est_value - total_invested, 2),
             "projected_roi_pct": round((total_est_value - total_invested) / total_invested * 100, 2) if total_invested else 0.0,
-            "domains_owned": len(purchased),
+            "domains_owned": 0,
             "domains_listed": len(listed),
+            "status": "potential_only",
         },
     }
 
@@ -923,6 +945,8 @@ class SwarmRunner:
 
     def run_all(self, run_id: str, flow: Optional[list] = None) -> Dict[str, Any]:
         chain = flow or getattr(self, "default_flow", list(AGENTS.keys()))
+        if self.engine.get_run(run_id) is None:
+            self.engine.start_run(run_id=run_id, total_steps=len(chain), metadata={"mode": "local_simulation"})
         summary: Dict[str, Any] = {}
         for agent_id in chain:
             result = self.run_step(run_id, agent_id)
@@ -937,6 +961,7 @@ class SwarmRunner:
 
 def main() -> int:
     import argparse
+    from config.runtime import RuntimeConfig
 
     parser = argparse.ArgumentParser(description="Freelance Swarm Agent Runner (sandbox)")
     sub = parser.add_subparsers(dest="command")
@@ -951,7 +976,8 @@ def main() -> int:
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     definitions = root / "agents" / "definitions.json"
-    runner = SwarmRunner(data_dir=(root / "data").as_posix(), definitions_path=definitions.as_posix())
+    runtime = RuntimeConfig.from_env(root=root)
+    runner = SwarmRunner(data_dir=runtime.data_dir.as_posix(), definitions_path=definitions.as_posix())
 
     if args.command == "run-step":
         result = runner.run_step(args.run_id, args.agent_id)

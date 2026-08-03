@@ -1,58 +1,97 @@
-# AI Freelance Swarm
+# TunaSwarm
 
-A small Python framework for a freelance AI agent swarm: **find -> profile -> win -> deliver -> collect -> allocate**. It persists workflow runs, tracks token spend, and splits profit into owner payout, AI reinvestment, and reserves.
+TunaSwarm is a local-first AI workflow simulator for freelance operations:
+find → profile → plan → build → verify → invoice draft → allocate. It persists
+workflow checkpoints, token usage, and allocation reports in local SQLite.
 
-## Repository layout
-
-- `agents/definitions.json`: agent roles, token budgets, default flow
-- `orchestration/workflow_engine.py`: SQLite-backed workflow runs and checkpoints
-- `tracking/token_tracker.py`: per-agent budgets, usage logging, alerts
-- `allocation/profit_allocator.py`: monthly profit reports, allocation rules, allocation history
-- `platforms/`: Upwork, Fiverr, and Toptal integration stubs
-- `cli/cli.py`: CLI used to run workflow, tokens, and allocation commands
+The default system is deliberately non-executing. It does not submit proposals,
+send invoices, collect payments, trade assets, purchase domains, contact
+platforms, or deploy applications.
 
 ## Requirements
 
-- Python 3.10+ is enough
-- No installed packages required beyond the standard library
+- Python 3.10 or newer
+- No runtime packages beyond the Python standard library
+- Node.js is optional and only provides a compatibility wrapper for the Python
+  API
 
 ## Quick start
 
-From `/home/dc-mina/Desktop/ai-freelance-swarm`:
+From the repository root:
 
-PYTHONPATH=. python3 cli/cli.py workflow start
-PYTHONPATH=. python3 cli/cli.py workflow list-runs
-PYTHONPATH=. python3 cli/cli.py tokens --init-budget
-PYTHONPATH=. python3 cli/cli.py tokens --totals --project run-1
-PYTHONPATH=. python3 cli/cli.py allocate --rules --owner 0.6 --reinvestment 0.25 --reserve 0.15
-PYTHONPATH=. python3 cli/cli.py allocate --history
+```powershell
+python -m unittest discover -s tests -v
+python -m api.server
+```
 
-## Smoke tests
+The local API listens on `http://127.0.0.1:4123`. In another terminal:
 
-PYTHONPATH=. python3 tests/smoke_tests.py
+```powershell
+python -m orchestration.runner run-all demo-run
+python -m cli.cli workflow list-runs
+```
 
-Real result as of now: **5/5 smoke tests pass** and the API server (`python3 api/server.py`) is verified end-to-end. Schema files in `orchestration/`, `tracking/`, and `allocation/` initialize the SQLite DBs on first start. Workflow runs can be created, advanced, and queried through the API.
+`run-all` creates a fresh local run automatically and executes all 21 registered
+agents in simulation mode. No `PYTHONPATH` setting is required.
 
-## API
+## Optional local open-source model
 
-The API listens on `http://127.0.0.1:4123`.
+Proposal and project-plan drafts can use any local OpenAI-compatible server:
 
-Endpoints:
+```powershell
+$env:LOCAL_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
+$env:LOCAL_LLM_MODEL = "gpt-oss-20b"
+python -m orchestration.runner run-all local-llm-demo
+```
 
-- `GET  /api/health` - liveness probe
-- `GET  /api/runs` - list all workflow runs
-- `GET  /api/runs/<id>` - get one workflow run
-- `POST /api/runs` - create a workflow run, body `{"run_id": "...", "total_steps": N, "metadata": {...}}`
-- `POST /api/runs/<id>/complete` - advance a run by one step, body `{"agent_id": "...", "payload": {...}}`
-- `GET  /api/tokens/totals?project=<run_id>` - sum of token spend, optionally filtered by run
-- `POST /api/tokens/usage` - log token usage, body `{"run_id", "agent_id", "prompt_tokens", "completion_tokens", "est_cost_usd", "model"}`
-- `GET  /api/tokens/budgets` - per-agent token budgets (populated by `cli tokens --init-budget`)
-- `GET  /api/allocation/rules` and `PUT /api/allocation/rules` - profit-split rules
-- `GET  /api/allocation/history` - applied monthly allocations
+The client is compatible with local Ollama, vLLM, llama.cpp, and similar
+servers. OpenAI documents gpt-oss as a self-hosted open-weight model:
+[OpenAI gpt-oss documentation](https://help.openai.com/en/articles/11870455-openai-open-weight-models-gpt-oss).
+Without a configured server, the workflow remains deterministic and offline.
 
-End-to-end verification: created run, advanced through 9 agents in `default_flow` (`lead-finder` → `allocator-agent`), and confirmed `current_step=9`, `current_agent=allocator-agent` in the final GET.
+## Configuration
 
-## Notes
+Copy `.env.example` into your environment or set variables directly. The
+runtime reads:
 
-- All modules use stdlib only - no third-party Python packages required.
-- The API server reads schema files from `orchestration/schema.sql`, `tracking/schema.sql`, and `allocation/schema.sql`. These are kept in sync with the `SCHEMA_SQL` constants in each module's Python file.
+- `API_HOST` / `API_PORT` — loopback and port defaults
+- `TUNASWARM_DATA_DIR` — local SQLite/data directory
+- `TUNASWARM_MAX_BODY_BYTES` — API request-size limit
+- `ALLOWED_ORIGINS` — local frontend origins
+- `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL`, `LOCAL_LLM_API_KEY`
+
+Remote binding is refused unless `TUNASWARM_ALLOW_REMOTE=true` is explicitly
+set. Remote binding and real-money integrations are outside this verified
+workflow.
+
+## API endpoints
+
+- `GET /api/health`
+- `GET /api/runs` and `GET /api/runs/<id>`
+- `POST /api/runs`
+- `POST /api/runs/<id>/complete`
+- `GET /api/tokens/totals?project=<run_id>`
+- `POST /api/tokens/usage`
+- `GET`/`PUT /api/allocation/rules`
+- `GET /api/allocation/history`
+
+All API writes are local SQLite/file operations with bounded JSON validation.
+
+## Tests
+
+```powershell
+python -m unittest discover -s tests -v
+python tests/smoke_tests.py
+python -m compileall -q .
+```
+
+Optional development tooling is listed in `requirements-dev.txt`; it is not
+needed to run TunaSwarm.
+
+## Safety boundary
+
+Platform adapters are fixture-backed draft generators. Trading and domain
+agents produce paper signals and candidates only. Billing and collection remain
+unverified until a human confirms external records. The cybersecurity agent
+does not claim a deployment or compliance certification. Review all generated
+content before using it outside this local environment.

@@ -7,7 +7,7 @@ import pathlib
 import sys
 import traceback
 
-PLATFORMS_PATH = pathlib.Path(__file__).resolve().parents[2]
+PLATFORMS_PATH = pathlib.Path(__file__).resolve().parents[1]
 if str(PLATFORMS_PATH) not in sys.path:
     sys.path.insert(0, str(PLATFORMS_PATH))
 
@@ -45,7 +45,7 @@ def test_upwork_fetch_and_submit():
         bid_amount_usd=1000.0,
         billing_account="billing-1",
     )
-    assert result.status == "submitted"
+    assert result.status == "draft"
     assert result.proposal_id == "upwork-prop-upwork-1-1"
     assert result.platform_fee_pct == 0.10
     assert result.meta["cover_note_length"] == 5
@@ -60,7 +60,7 @@ def test_fiverr_fetch_and_submit():
     assert len(jobs) == 2
 
     result = client.submit_proposal(job_id="fiverr-2", cover_note="I can help")
-    assert result.status == "submitted"
+    assert result.status == "draft"
     assert result.platform_fee_pct == 0.20
     assert result.meta["cover_note_length"] == len("I can help")
 
@@ -79,7 +79,7 @@ def test_toptal_fetch_and_submit():
         cover_note="Experienced architect",
         bid_amount_usd=7500.0,
     )
-    assert result.status == "submitted"
+    assert result.status == "draft"
     assert result.platform_fee_pct == 0.0
 
     info = client.get_job_status("toptal-1")

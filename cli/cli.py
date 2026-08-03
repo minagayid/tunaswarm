@@ -11,6 +11,7 @@ from typing import Any
 from orchestration.workflow_engine import WorkflowEngine
 from tracking.token_tracker import TokenTracker, AgentBudget
 from allocation.profit_allocator import ProfitAllocator, AllocationRules
+from config.runtime import RuntimeConfig
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,9 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def init_budgets(data_dir: Path) -> None:
+def init_budgets(data_dir: Path, repo_root: Path) -> None:
     tracker = TokenTracker(data_dir=data_dir.as_posix())
-    definitions_path = data_dir.parent / "agents" / "definitions.json"
+    definitions_path = repo_root / "agents" / "definitions.json"
     with open(definitions_path, "r", encoding="utf-8") as f:
         data = json.load(f)
     for agent in data["agents"]:
@@ -67,13 +68,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    # Resolve data dir relative to repo root for convenience
-    data_dir = Path(__file__).resolve().parents[1] / "data"
+    runtime = RuntimeConfig.from_env()
+    data_dir = runtime.data_dir
+    repo_root = runtime.root
 
     if args.command == "tokens":
         tracker = TokenTracker(data_dir=data_dir.as_posix())
         if args.init_budget:
-            init_budgets(data_dir)
+            init_budgets(data_dir, repo_root)
             return 0
         if args.totals:
             run_id = args.project
