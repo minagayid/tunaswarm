@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from lib.sqlite import connect
+
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS workflow_runs (
@@ -72,7 +74,7 @@ class WorkflowEngine:
         self._init_db()
 
     def _init_db(self) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.executescript(SCHEMA_SQL)
             conn.commit()
 
@@ -87,7 +89,7 @@ class WorkflowEngine:
             updated_at=now,
             metadata=metadata,
         )
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO workflow_runs (id, status, current_agent, current_step, total_steps, created_at, updated_at, metadata) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -99,7 +101,7 @@ class WorkflowEngine:
 
     def record_agent_complete(self, run_id: str, agent_id: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         self._record_event(run_id, agent_id, "agent_completed", payload)
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             cursor = conn.execute("SELECT current_step, total_steps FROM workflow_runs WHERE id = ?", (run_id,))
             row = cursor.fetchone()
             if not row:
@@ -116,7 +118,7 @@ class WorkflowEngine:
 
     def fail_run(self, run_id: str, agent_id: str, error: str) -> None:
         now = datetime.now(timezone.utc).isoformat()
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.execute(
                 "UPDATE workflow_runs SET status = 'failed', current_agent = ?, updated_at = ?, finished_at = ? WHERE id = ?",
                 (agent_id, now, now, run_id),
@@ -126,7 +128,7 @@ class WorkflowEngine:
 
     def complete_run(self, run_id: str) -> None:
         now = datetime.now(timezone.utc).isoformat()
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.execute(
                 "UPDATE workflow_runs SET status = 'completed', current_step = total_steps, updated_at = ?, finished_at = ? WHERE id = ?",
                 (now, now, run_id),
@@ -135,7 +137,7 @@ class WorkflowEngine:
         self._record_event(run_id, "system", "run_completed", {})
 
     def get_run(self, run_id: str) -> Optional[WorkflowRun]:
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             cursor = conn.execute("SELECT id, status, current_agent, current_step, total_steps, created_at, updated_at, finished_at, metadata FROM workflow_runs WHERE id = ?", (run_id,))
             row = cursor.fetchone()
         if not row:
@@ -154,7 +156,7 @@ class WorkflowEngine:
         return run
 
     def _record_event(self, run_id: str, agent_id: Optional[str], event_type: str, payload: Optional[Dict[str, Any]]) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.execute(
                 "INSERT INTO workflow_events (run_id, ts, agent_id, event_type, payload) VALUES (?, ?, ?, ?, ?)",
                 (run_id, datetime.now(timezone.utc).isoformat(), agent_id, event_type, json.dumps(payload or {})),
@@ -164,7 +166,7 @@ class WorkflowEngine:
     def create_checkpoint(self, run_id: str, agent_id: str, state_dir: str) -> str:
         checkpoint_id = f"cp-{run_id}-{agent_id}-{int(datetime.now(timezone.utc).timestamp())}"
         now = datetime.now(timezone.utc).isoformat()
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.execute(
                 "INSERT INTO workflow_checkpoints (id, run_id, agent_id, created_at, state_dir, metadata) VALUES (?, ?, ?, ?, ?, ?)",
                 (checkpoint_id, run_id, agent_id, now, state_dir, "{}"),

@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import sqlite3
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from lib.sqlite import connect
 
 
 SCHEMA_SQL = """
@@ -45,6 +48,13 @@ class AllocationRules:
     owner_payout_pct: float = 0.60
     ai_reinvestment_pct: float = 0.25
     emergency_reserve_pct: float = 0.15
+
+    def __post_init__(self) -> None:
+        values = (self.owner_payout_pct, self.ai_reinvestment_pct, self.emergency_reserve_pct)
+        if any(not math.isfinite(float(value)) or float(value) < 0 or float(value) > 1 for value in values):
+            raise ValueError("allocation percentages must be finite values between 0 and 1")
+        if not math.isclose(sum(float(value) for value in values), 1.0, abs_tol=1e-9):
+            raise ValueError("allocation percentages must sum to 1")
 
     def to_dict(self) -> Dict[str, float]:
         return {
@@ -95,7 +105,7 @@ class ProfitAllocator:
         self._init_db()
 
     def _init_db(self) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.executescript(SCHEMA_SQL)
             conn.commit()
 
@@ -104,7 +114,7 @@ class ProfitAllocator:
         net_profit = float(revenue_usd or 0.0) - float(ai_cost_usd or 0.0) - float(platform_fees_usd or 0.0)
         report_id = f"mrr-{year}-{month:02d}"
         report = MonthlyReport(id=report_id, year=year, month=month, revenue_usd=revenue_usd, ai_cost_usd=ai_cost_usd, platform_fees_usd=platform_fees_usd, net_profit_usd=net_profit, created_at=now)
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO monthly_profit_reports (id, year, month, revenue_usd, ai_cost_usd, platform_fees_usd, net_profit_usd, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -114,7 +124,7 @@ class ProfitAllocator:
         return report
 
     def allocate_profit(self, report_id: str, rules: Optional[AllocationRules] = None) -> MonthlyAllocation:
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             cursor = conn.execute("SELECT year, month, net_profit_usd FROM monthly_profit_reports WHERE id = ?", (report_id,))
             row = cursor.fetchone()
         if not row:
@@ -127,7 +137,7 @@ class ProfitAllocator:
         allocation_id = report_id.replace("mrr-", "alloc-")
         now = datetime.now(timezone.utc).isoformat()
         allocation = MonthlyAllocation(id=allocation_id, report_id=report_id, year=year, month=month, owner_payout_usd=owner_payout, ai_reinvestment_usd=ai_reinvestment, emergency_reserve_usd=emergency_reserve, rules_snapshot=rules.to_dict(), created_at=now)
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO monthly_allocations (id, report_id, year, month, owner_payout_usd, ai_reinvestment_usd, emergency_reserve_usd, rules_snapshot, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -137,7 +147,7 @@ class ProfitAllocator:
         return allocation
 
     def latest_allocations(self, limit: int = 12) -> List[Dict[str, Any]]:
-        with sqlite3.connect(self.db_path) as conn:
+        with connect(self.db_path) as conn:
             cursor = conn.execute(
                 "SELECT id, year, month, owner_payout_usd, ai_reinvestment_usd, emergency_reserve_usd, rules_snapshot, created_at FROM monthly_allocations ORDER BY year DESC, month DESC LIMIT ?",
                 (int(limit),),

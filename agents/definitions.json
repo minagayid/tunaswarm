@@ -1,18 +1,18 @@
 {
   "version": "1.0.0",
   "swarm_name": "Freelance Operations AI Swarm",
-  "summary": "Specialized AI agents that find, win, deliver, and monetize freelance projects while managing token costs and profit allocation.",
+  "summary": "Specialized local agents that find, plan, verify, and report on freelance operations while managing token costs and allocation.",
   "agents": [
     {
       "id": "crypto-stock-agent",
       "name": "Crypto & Stock Trading Agent",
-      "purpose": "Analyze crypto and stock markets, execute buy/sell orders, and optimize portfolio to maximize profit",
+      "purpose": "Analyze crypto and stock market fixtures and produce paper trade signals for review",
       "responsibilities": [
-        "Fetch real-time and historical market data from crypto exchanges and stock APIs",
+        "Analyze supplied or fixture market data; no external market connection is made",
         "Perform technical analysis (moving averages, RSI, MACD, Bollinger Bands)",
-        "Execute buy/sell orders with risk management (stop-loss, take-profit)",
-        "Track portfolio performance, PnL, and generate trade reports",
-        "Rebalance portfolio based on profit targets and market conditions"
+        "Produce paper buy/sell intents with risk fields for human review",
+        "Track simulated portfolio metrics without claiming executed trades",
+        "Require explicit external confirmation before any real-world action"
       ],
       "inputs": ["portfolio.json", "market_data.json", "trading_rules.json", "exchange_credentials.json"],
       "outputs": ["trade_executions.json", "portfolio_report.json", "pnl_summary.json"],
@@ -22,16 +22,16 @@
     {
       "id": "domain-flip-agent",
       "name": "Domain Flipping Agent",
-      "purpose": "Search, analyze domains for value, purchase undervalued domains, and sell for profit",
+      "purpose": "Analyze domain fixtures and produce acquisition or listing candidates for review",
       "responsibilities": [
-        "Search domain registrars and auction sites for undervalued domains",
+        "Analyze supplied or fixture domain candidates; no registrar is contacted",
         "Analyze domain metrics (DA, backlinks, keyword value, brandability, extension rarity)",
-        "Purchase undervalued domains using pricing and timing strategies",
-        "List domains on marketplaces (Sedo, Afternic, GoDaddy Auctions) with optimized pricing",
-        "Track sales, ROI, and optimize acquisition/inventory strategy"
+        "Rank candidates with estimated value and projected ROI",
+        "Prepare draft acquisition or listing recommendations without purchasing or listing",
+        "Track projected rather than realized inventory and profit"
       ],
       "inputs": ["domain_watchlist.json", "market_trends.json", "budget.json", "pricing_rules.json"],
-      "outputs": ["purchased_domains.json", "listed_domains.json", "flip_profit_report.json"],
+      "outputs": ["domain_candidates.json", "domain_action_drafts.json", "flip_profit_report.json"],
       "token_budget_per_run": 8000,
       "max_consecutive_runs": 20
     },
@@ -111,11 +111,11 @@
     {
       "id": "billing-agent",
       "name": "Billing Agent",
-      "purpose": "Generate invoices, send payment requests, and record financials",
+      "purpose": "Generate invoice drafts and record local financial projections",
       "responsibilities": [
         "Create invoice on delivery approval",
-        "Send payment link or reminder via platform/email",
-        "Record invoice status and expected payment date"
+        "Prepare a payment-link or reminder draft without sending it",
+        "Record invoice status as draft until a human confirms an external payment"
       ],
       "inputs": ["approved_deliverables.json", "client_info.json"],
       "outputs": ["invoices.json"],
@@ -125,11 +125,11 @@
     {
       "id": "collector-agent",
       "name": "Payment Collector",
-      "purpose": "Track payments and chase outstanding invoices",
+      "purpose": "Track unverified payment records and prepare follow-up drafts",
       "responsibilities": [
-        "Poll payment status on platforms and links",
-        "Send reminders and escalation notes",
-        "Log payment and mark project complete"
+        "Accept human-supplied payment confirmations only",
+        "Prepare reminders and escalation notes without sending them",
+        "Log confirmed payments and avoid marking unverified invoices complete"
       ],
       "inputs": ["invoices.json"],
       "outputs": ["payments.json", "cashflow_events.json"],
@@ -183,33 +183,33 @@
     {
       "id": "senior-engineer-agent",
       "name": "Senior Software Engineer",
-      "purpose": "Build production-ready websites and web applications that solve the scraped problems",
+      "purpose": "Draft a local architecture and implementation plan for problems identified by the workflow",
       "responsibilities": [
         "Architect full-stack solutions (frontend + backend + database)",
         "Implement clean, maintainable, scalable code with best practices",
-        "Set up CI/CD, testing, monitoring, and deployment pipelines",
+        "Describe local testing and verification steps; deployment remains out of scope",
         "Apply security hardening, performance optimization, and accessibility standards",
         "Iterate based on QA feedback and real-world usage data",
         "Document architecture decisions and API contracts"
       ],
       "inputs": ["validated_problems.json", "project_plan.json", "tech_stack_preferences.json"],
-      "outputs": ["deployed_app_url.json", "source_code.zip", "architecture_docs.md", "deployment_config.yaml"],
+      "outputs": ["local_artifact_manifest.json", "source_code.zip", "architecture_docs.md", "local_runbook.md"],
       "token_budget_per_run": 12000,
       "max_consecutive_runs": 25
     },
     {
       "id": "cybersecurity-agent",
       "name": "Cybersecurity Auditor",
-      "purpose": "Perform white-hat security assessments to find and fix vulnerabilities in deployed applications",
+      "purpose": "Prepare a local security-review checklist for generated artifacts",
       "responsibilities": [
-        "Automated vulnerability scanning (OWASP Top 10, CVEs, misconfigurations)",
-        "Manual penetration testing: auth bypass, IDOR, XSS, SQLi, SSRF, RCE",
-        "Infrastructure audit: DNS, SSL/TLS, headers, CSP, CORS, secrets exposure",
-        "Code review for security anti-patterns and supply chain risks",
-        "Generate remediation patches and verify fixes",
-        "Produce compliance-ready security reports (SOC2, PCI-DSS aligned)"
+        "Define local checks for OWASP risks, CVEs, and misconfigurations",
+        "Review supplied source artifacts without contacting a deployed target",
+        "Identify code, dependency, and configuration checks that still require execution",
+        "Prepare remediation suggestions for human review",
+        "Clearly separate unrun checks from verified findings",
+        "Never claim compliance certification from a local simulation"
       ],
-      "inputs": ["deployed_app_url.json", "source_code.zip", "architecture_docs.md", "threat_model.json"],
+      "inputs": ["local_artifact_manifest.json", "source_code.zip", "architecture_docs.md", "threat_model.json"],
       "outputs": ["vulnerability_report.json", "remediation_patches.zip", "retest_results.json", "compliance_summary.md"],
       "token_budget_per_run": 8000,
       "max_consecutive_runs": 12
@@ -329,7 +329,7 @@
         "CI/CD pipeline maintenance"
       ],
       "inputs": ["project_plan.json", "milestone_n.json", "architecture_docs.md"],
-      "outputs": ["deployed_app_url.json", "source_code.zip", "api_docs.md"],
+      "outputs": ["local_artifact_manifest.json", "source_code.zip", "api_docs.md"],
       "token_budget_per_run": 10000,
       "max_consecutive_runs": 20
     }

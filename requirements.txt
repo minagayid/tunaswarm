@@ -1,1 +1,1 @@
-pytest>=8.2.0
+# TunaSwarm's runtime uses only the Python standard library.

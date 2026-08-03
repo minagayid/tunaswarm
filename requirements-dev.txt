@@ -1,0 +1,2 @@
+# Optional development tooling. Runtime installation does not require pytest.
+pytest>=8.2.0

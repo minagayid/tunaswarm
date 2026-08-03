@@ -51,14 +51,15 @@ class ToptalClient(PlatformClient):
         result = ProposalResult(
             job_id=job_id,
             proposal_id=f"toptal-app-{job_id}-{len(self.submitted) + 1}",
-            status="submitted",
+            status="draft",
             platform_fee_pct=fee_pct,
             estimated_ai_cost_usd=2.10,
-            message="Stub application recorded locally.",
+            message="Draft stored locally; not submitted to Toptal.",
             meta={
                 "bid_amount_usd": bid_amount_usd,
                 "billing_account": billing_account,
                 "cover_note_length": len(cover_note),
+                "external_action": "not_performed",
             },
         )
         self.submitted[job_id] = result
