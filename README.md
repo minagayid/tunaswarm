@@ -1,5 +1,7 @@
 # TunaSwarm
 
+[Run a simulation](#quick-start) · [Inspect API endpoints](#api-endpoints) · [Check safety limits](#safety-boundary)
+
 TunaSwarm is a local-first AI workflow simulator for freelance operations:
 find → profile → plan → build → verify → invoice draft → allocate. It persists
 workflow checkpoints, token usage, and allocation reports in local SQLite.
