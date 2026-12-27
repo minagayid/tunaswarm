@@ -10,6 +10,18 @@ The default system is deliberately non-executing. It does not submit proposals,
 send invoices, collect payments, trade assets, purchase domains, contact
 platforms, or deploy applications.
 
+## Follow a simulated job
+
+```mermaid
+flowchart LR
+    A["Demo run"] --> B["Verification"] --> C["Invoice draft"]
+    C --> D["SQLite checkpoint"]
+    style A fill:#16324f,stroke:#16324f,color:#fff
+    style C fill:#d1fae5,stroke:#0f766e,color:#134e4a
+```
+
+After starting the API, run `python -m orchestration.runner run-all demo-run` in another terminal. Look for `demo-run` in `python -m cli.cli workflow list-runs`. The invoice stays a draft.
+
 ## Requirements
 
 - Python 3.10 or newer
