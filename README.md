@@ -10,6 +10,10 @@ The default system is deliberately non-executing. It does not submit proposals,
 send invoices, collect payments, trade assets, purchase domains, contact
 platforms, or deploy applications.
 
+![TunaSwarm quick reference showing how to find a saved run](docs/previews/quick-reference.jpg)
+
+*Quick reference · Save [the interactive guide](docs/previews/guide.html) and open it locally to copy the example. Follow the setup steps below first.*
+
 ## Follow a simulated job
 
 ```mermaid
